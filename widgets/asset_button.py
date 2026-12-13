@@ -1,5 +1,5 @@
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
+from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractButton, QWidget
 from PySide6.QtSvg import QSvgRenderer
 
@@ -30,26 +30,52 @@ class AssetButton(QAbstractButton):
     def set_asset(self, asset: str) -> None:
         if getattr(self, "_asset_name", None) == asset:
             return
+        path = ASSETS / asset
+        renderer = QSvgRenderer(str(path)) if asset.endswith(".svg") else None
+        source = None if renderer else QPixmap(str(path))
+        if (renderer is not None and not renderer.isValid()) or (source is not None and source.isNull()):
+            raise ValueError(f"Missing or invalid icon: {path}")
         self._asset_name = asset
-        self._pixmap = QPixmap(str(ASSETS / asset))
-        if self._pixmap.isNull():
-            raise ValueError(f"Missing or invalid icon: {ASSETS / asset}")
-        if asset.endswith(".svg") and (self.width() > self._pixmap.width()
-                                      or self.height() > self._pixmap.height()):
-            renderer = QSvgRenderer(str(ASSETS / asset))
-            self._pixmap = QPixmap(self.size())
-            self._pixmap.fill(Qt.GlobalColor.transparent)
-            painter = QPainter(self._pixmap)
-            renderer.render(painter)
-            painter.end()
-        # Some exported icons include their colored backing circle. Preserve
-        # that artwork while applying the same 10% brightness rule on hover.
-        hover_image = self._pixmap.toImage()
-        for y in range(hover_image.height()):
-            for x in range(hover_image.width()):
-                hover_image.setPixelColor(x, y, hover_image.pixelColor(x, y).lighter(110))
-        self._hover_pixmap = QPixmap.fromImage(hover_image)
+        self._renderer = renderer
+        self._source = source
+        self._cache: dict[tuple[int, int, float, bool], QPixmap] = {}
         self.update()
+
+    def _artwork_rect(self) -> QRectF:
+        if self._artwork_size:
+            width, height = self._artwork_size
+            return QRectF((self.width() - width) / 2, (self.height() - height) / 2, width, height)
+        return QRectF(self.rect())
+
+    def _artwork(self, size: QSize, hovered: bool) -> QPixmap:
+        """Rasterize the artwork at the screen's device pixel ratio so it stays crisp."""
+        ratio = self.devicePixelRatioF()
+        key = (size.width(), size.height(), ratio, hovered)
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
+        device_size = QSize(max(1, round(size.width() * ratio)), max(1, round(size.height() * ratio)))
+        image = QImage(device_size, QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        target = QRectF(0, 0, device_size.width(), device_size.height())
+        if self._renderer is not None:
+            self._renderer.render(painter, target)
+        else:
+            painter.drawPixmap(target, self._source, QRectF(self._source.rect()))
+        painter.end()
+        if hovered:
+            # Some exported icons include their colored backing circle. Preserve
+            # that artwork while applying the same 10% brightness rule on hover.
+            for y in range(image.height()):
+                for x in range(image.width()):
+                    image.setPixelColor(x, y, image.pixelColor(x, y).lighter(110))
+        pixmap = QPixmap.fromImage(image)
+        pixmap.setDevicePixelRatio(ratio)
+        self._cache[key] = pixmap
+        return pixmap
 
     def enterEvent(self, event) -> None:
         self._hovered = True
@@ -78,12 +104,9 @@ class AssetButton(QAbstractButton):
                 painter.drawEllipse(QRectF(self.rect()))
             else:
                 painter.drawRoundedRect(QRectF(self.rect()), self._radius, self._radius)
-        target = QRectF(self.rect())
-        if self._artwork_size:
-            width, height = self._artwork_size
-            target = QRectF((self.width() - width) / 2, (self.height() - height) / 2, width, height)
-        artwork = self._hover_pixmap if self._hovered and not backing else self._pixmap
-        painter.drawPixmap(target, artwork, QRectF(artwork.rect()))
+        target = self._artwork_rect()
+        artwork = self._artwork(target.size().toSize(), self._hovered and not backing)
+        painter.drawPixmap(target.topLeft().toPoint(), artwork)
         if self.hasFocus() or self.isChecked():
             painter.setPen(QPen(QColor(TEXT), 1, Qt.PenStyle.SolidLine if self.isChecked() else Qt.PenStyle.DotLine))
             painter.setBrush(Qt.BrushStyle.NoBrush)
