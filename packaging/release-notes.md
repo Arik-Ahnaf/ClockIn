@@ -1,3 +1,5 @@
 ## Changelog
 
-- Settings button now opens a new window with options instead of showing a dropdown menu
+### Fixed
+- Setter and floating window icons now render crisply on high-DPI and scaled displays
+- Clicking an icon button no longer leaves a dotted focus outline around it

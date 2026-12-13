@@ -1,6 +1,6 @@
 [project]
 name = "clockin"
-version = "2.0.0"
+version = "2.0.1"
 description = "Figma-based PySide6 desktop timers with floating utility windows"
 readme = "README.md"
 authors = [
