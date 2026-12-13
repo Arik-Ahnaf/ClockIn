@@ -323,6 +323,16 @@ class SetterIntegrationTests(unittest.TestCase):
         self.assertIs(replacement.model, model)
         self.assertEqual(model.state, TimerState.RUNNING)
 
+    def test_clicked_buttons_show_no_focus_outline_but_tab_does(self) -> None:
+        stopwatch = self.window.stopwatch_tab
+        QTest.mouseClick(stopwatch, Qt.MouseButton.LeftButton)
+        self.assertFalse(stopwatch.hasFocus())
+        self.assertFalse(stopwatch._keyboard_focus)
+        stopwatch.setFocus(Qt.FocusReason.TabFocusReason)
+        self.assertTrue(stopwatch._keyboard_focus)
+        stopwatch.clearFocus()
+        self.assertFalse(stopwatch._keyboard_focus)
+
     def test_start_shares_model_and_reopening_reuses_window(self) -> None:
         timer_id = next(iter(self.window.timers))
         item = self.window.timer_items[timer_id]
