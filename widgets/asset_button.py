@@ -22,7 +22,10 @@ class AssetButton(QAbstractButton):
         self._artwork_size = artwork_size
         self.setFixedSize(*(size if isinstance(size, tuple) else (size, size)))
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        # Keyboard users can still Tab to the button; a mouse click does not
+        # take focus, so no outline is left behind after clicking.
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self._keyboard_focus = False
         self.setAccessibleName(label)
         self.setToolTip(label)
         self.set_asset(asset)
@@ -77,6 +80,16 @@ class AssetButton(QAbstractButton):
         self._cache[key] = pixmap
         return pixmap
 
+    def focusInEvent(self, event) -> None:
+        self._keyboard_focus = event.reason() in (
+            Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason,
+        )
+        super().focusInEvent(event)
+
+    def focusOutEvent(self, event) -> None:
+        self._keyboard_focus = False
+        super().focusOutEvent(event)
+
     def enterEvent(self, event) -> None:
         self._hovered = True
         self.update()
@@ -107,7 +120,8 @@ class AssetButton(QAbstractButton):
         target = self._artwork_rect()
         artwork = self._artwork(target.size().toSize(), self._hovered and not backing)
         painter.drawPixmap(target.topLeft().toPoint(), artwork)
-        if self.hasFocus() or self.isChecked():
+        focus_ring = self.hasFocus() and self._keyboard_focus
+        if focus_ring or self.isChecked():
             painter.setPen(QPen(QColor(TEXT), 1, Qt.PenStyle.SolidLine if self.isChecked() else Qt.PenStyle.DotLine))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             outline = QRectF(self.rect()).adjusted(1, 1, -1, -1)
